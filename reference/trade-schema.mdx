@@ -1,7 +1,7 @@
 ---
 title: "TradeModel: Raw UZSE Trade Record Schema Reference"
 sidebarTitle: "Trade Schema"
-description: "Mongoose schema for the trade-results MongoDB collection. Documents all fields from UZSE executed trade records including price, quantity, volume, and the SHA1 deduplication hash."
+description: "Mongoose schema for trade-results: all ITradeDto fields, types, indexes, and the SHA1 hash used for idempotent UZSE trade imports."
 ---
 
 The `TradeModel` represents a single executed trade scraped from the Uzbekistan Stock Exchange (UZSE) website. Every row returned by the UZSE HTML trade history pages — with its Russian-language date format, ISIN identifier, and UZS-denominated values — is normalised and stored as a document in the `trade-results` collection. This collection is the raw source of truth that the `build-candles.ts` script reads when constructing OHLCV candlestick series.
@@ -72,13 +72,13 @@ The `TradeModel` represents a single executed trade scraped from the Uzbekistan 
 </ResponseField>
 
 <ResponseField name="hash" type="String" required>
-  SHA1 deduplication fingerprint. Computed from the concatenation of key trade identifiers:
+  SHA1 deduplication fingerprint. Computed from the pipe-delimited concatenation:
 
   ```
-  symbol | time | tradePrice | quantity | volume | pageIndex | rowIndex | query_begin | query_end | query_search_key
+  symbol|time|tradePrice|quantity|volume|pageIndex|rowIndex|urlKey
   ```
 
-  The `{ hash: 1 }` unique index means that re-importing the same UZSE export file will silently skip any row whose hash already exists in the database, making the import pipeline fully idempotent.
+  where `urlKey` is itself `begin|end|search_key` — the query parameters extracted from the UZSE trade-results URL for that scrape run. The `{ hash: 1 }` unique index means that re-importing the same UZSE export file will silently skip any row whose hash already exists in the database, making the import pipeline fully idempotent.
 
   Carries a `unique: true` index constraint.
 </ResponseField>
@@ -162,7 +162,7 @@ const TradeModel = mongoose.model<TradeDocument>("trade-results", TradeSchema);
 
 ## Deduplication Hash Details
 
-The SHA1 hash is computed over a pipe-delimited string that includes not only the trade data itself but also the scraping context (`pageIndex`, `rowIndex`, `query_begin`, `query_end`, `query_search_key`). This means:
+The SHA1 hash is computed over a pipe-delimited string that includes not only the trade data itself but also the scraping context (`pageIndex`, `rowIndex`, `urlKey`). This means:
 
 <Expandable title="Hash components">
   | Component | Source |
@@ -174,12 +174,10 @@ The SHA1 hash is computed over a pipe-delimited string that includes not only th
   | `volume` | Monetary value |
   | `pageIndex` | Pagination page number during scrape |
   | `rowIndex` | Row position within the page |
-  | `query_begin` | Start date of the scrape query |
-  | `query_end` | End date of the scrape query |
-  | `query_search_key` | ISIN search key used for the query |
+  | `urlKey` | Composite string `begin\|end\|search_key` extracted from the UZSE trade-results URL |
 </Expandable>
 
-Including scraping-context fields in the hash ensures that identical-looking trades that appear on different pages due to pagination shifts are still correctly deduplicated by their content rather than their page position.
+Including scraping-context fields (`pageIndex`, `rowIndex`, `urlKey`) in the hash ensures that the fingerprint captures both the trade content and the scraping context, making the import pipeline fully idempotent across re-runs.
 
 ## Related Pages
 

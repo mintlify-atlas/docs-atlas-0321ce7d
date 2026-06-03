@@ -8,7 +8,7 @@ MongoDB is the primary data store for the UZSE Backtest App. It holds both the r
 
 ## Docker Compose
 
-The project ships a ready-made `docker-compose.yaml` under `docker/mongo/` that runs **MongoDB Community Server 8.0.4** on the default port `27017`. Data is persisted in a named volume so it survives container restarts.
+The project ships a ready-made `docker-compose.yaml` under `docker/mongo/` that runs **MongoDB Community Server 8.0.4** on the default port `27017`. Data is persisted to a local `mongo_data/` directory via a bind mount so it survives container restarts.
 
 ```yaml
 version: '3.8'
@@ -21,8 +21,6 @@ services:
     volumes:
       - ./mongo_data:/data/db
     restart: always
-volumes:
-  mongo_data:
 ```
 
 ## Starting MongoDB

@@ -1,7 +1,7 @@
 ---
-title: "MongoDB Collections and Data Flow Overview"
+title: "Data Model: UZSE Backtest MongoDB Collections Overview"
 sidebarTitle: "Data Model"
-description: "Overview of the two MongoDB collections used by UZSE Backtest App — trade-results and candle-items — and how data flows from raw UZSE trades to OHLCV candles."
+description: "Two MongoDB collections powering UZSE Backtest App — trade-results and candle-items — with data flow from raw trade scrapes to OHLCV candles."
 ---
 
 The UZSE Backtest App uses two MongoDB collections inside a single `backtest` database. The first collection — `trade-results` — holds every raw executed trade scraped from the Uzbekistan Stock Exchange. The second — `candle-items` — holds pre-computed OHLCV candles in 11 timeframes derived from those trades. Data always flows in one direction: from UZSE's HTML pages, through the `trade-results` store, into `candle-items`, and finally into the `backtest-kit` editor for Pine Script analysis.
@@ -33,7 +33,7 @@ See [MongoDB Infrastructure](/infrastructure/mongodb) for connection setup and r
     npx tsx scripts/download-trades.ts UZ7011340005 01.03.2026 31.03.2026
     ```
 
-    The `import-trades.ts` script then reads those files and performs a bulk upsert into `trade-results`. Each document is fingerprinted with a SHA1 hash (over `symbol|time|tradePrice|quantity|volume|pageIndex|rowIndex|...`). The `{ hash }` unique index silently skips any trade that already exists in the database.
+    The `import-trades.ts` script then reads those files and performs a bulk upsert into `trade-results`. Each document is fingerprinted with a SHA1 hash (over `symbol|time|tradePrice|quantity|volume|pageIndex|rowIndex|urlKey`). The `{ hash }` unique index silently skips any trade that already exists in the database.
 
     ```bash
     npx tsx scripts/import-trades.ts

@@ -1,5 +1,5 @@
 ---
-title: "Build OHLCV Candlesticks from UZSE Trade Data"
+title: "Build OHLCV Candles from UZSE Trades Across 11 Timeframes"
 sidebarTitle: "Build Candles"
 description: "Aggregate raw trades from MongoDB into OHLCV candlestick data across 11 timeframes from 1m to 1d, with automatic gap-filling for non-trading periods."
 ---
@@ -46,11 +46,24 @@ The script produces candles for all eleven timeframes in a single pass:
 | `8h`     | 480     |
 | `1d`     | 1440    |
 
+## Timestamp Flooring
+
+Candle boundaries are aligned using a simple floor formula. For a given trade timestamp in milliseconds and an interval step in milliseconds:
+
+```typescript
+function floorToMin(tsMs: number, minutes: number): number {
+  const stepMs = minutes * MIN_MS; // MIN_MS = 60_000
+  return Math.floor(tsMs / stepMs) * stepMs;
+}
+```
+
+This truncates any timestamp to the start of its enclosing N-minute window. The same function is used for both 1-minute bucketing and all higher timeframes.
+
 ## Algorithm
 
 <Steps>
   <Step title="Aggregate trades into 1-minute buckets">
-    Each trade record is placed into a bucket identified by `floor(time, 1m)`. Within a bucket the OHLCV values are built as:
+    Each trade record is placed into a bucket identified by `floorToMin(time, 1)`. Within a bucket the OHLCV values are built as:
     - **open** — price of the first trade in the minute
     - **high** — maximum trade price in the minute
     - **low** — minimum trade price in the minute
@@ -64,7 +77,7 @@ The script produces candles for all eleven timeframes in a single pass:
     Weekends and exchange holidays (days with zero trades) are detected by walking the full date range between the first and last trade. For each such day all 1440 minutes receive `OHLC = close of the last trading day` and `volume = 0`, maintaining a gap-free series required by Pine Script indicators.
   </Step>
   <Step title="Upsample to higher timeframes">
-    Using the fully gap-filled 1-minute series as the source, each higher timeframe is built by grouping 1m candles via `floor(timestamp, N minutes)`. Within each group:
+    Using the fully gap-filled 1-minute series as the source, each higher timeframe is built by grouping 1m candles via `floorToMin(timestamp, N)`. Within each group:
     - **open** — from the first 1m candle of the period
     - **high / low** — max / min across all 1m candles in the period
     - **close** — from the last 1m candle of the period

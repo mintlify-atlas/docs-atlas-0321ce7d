@@ -1,7 +1,7 @@
 ---
-title: "Connecting MongoDB Candle Data to backtest-kit via addExchangeSchema"
+title: "Register a MongoDB Exchange with addExchangeSchema"
 sidebarTitle: "Exchange Module"
-description: "Register a custom MongoDB-backed exchange in backtest-kit using addExchangeSchema so the visual editor can query OHLCV candle data from your local database."
+description: "Register a custom MongoDB-backed exchange in backtest-kit using addExchangeSchema so the visual editor can query OHLCV candle data from MongoDB."
 ---
 
 The exchange module is the integration layer between the MongoDB candle store and the backtest-kit toolchain. Rather than hardwiring a connection to a live exchange API, backtest-kit exposes an `addExchangeSchema` registration function that lets you supply any async data source — in this case, a MongoDB query against locally built OHLCV candles. Every tool in the project (the visual editor, the Pine Script runner, and the data dump utility) registers the same `"mongo-exchange"` schema through this mechanism, so all three share an identical data contract.

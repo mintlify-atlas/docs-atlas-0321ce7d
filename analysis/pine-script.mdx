@@ -1,7 +1,7 @@
 ---
-title: "Run Pine Script Indicators on UZSE Exchange Data"
+title: "Run Pine Script v6 Indicators on UZSE Exchange Data"
 sidebarTitle: "Pine Script"
-description: "Apply TradingView-compatible Pine Script v6 indicators to UZSE candlestick data using the backtest-kit editor. Includes the bundled DeltaPulse Wave oscillator."
+description: "Apply TradingView-compatible Pine Script v6 indicators to UZSE candlestick data using the backtest-kit editor. Includes the DeltaPulse Wave oscillator."
 ---
 
 TradingView's Pine Script ecosystem contains thousands of open-source technical analysis indicators built and maintained by the global trading community. The problem is that UZSE — like many regional emerging-market exchanges — is simply not listed on TradingView: no data feed, no charting, no indicators. The UZSE Backtest App bridges this gap by executing Pine Script v6 indicators locally against candle data stored in MongoDB, giving you the full analytical power of the Pine Script library on a market that TradingView has never seen.
@@ -37,8 +37,8 @@ The DeltaPulse Wave computes a **Relative Delta Strength (RDS)** oscillator by c
 //@version=6
 indicator("DeltaPulse Wave [ChartPrime]", "DeltaPulse Osc [ChartPrime]", overlay = false, precision = 2)
 
-float buyVol       = close > open ? volume : 0.0
-float sellVol      = close < open ? volume : 0.0
+float buyVol      = close > open ? volume : 0.0
+float sellVol     = close < open ? volume : 0.0
 float smoothedBuy  = ta.ema(buyVol, waveLen)
 float smoothedSell = ta.ema(sellVol, waveLen)
 float smoothedTot  = ta.ema(volume > 0 ? volume : 1, waveLen)
@@ -80,12 +80,17 @@ Local wave peaks and troughs are compared against corresponding price highs and 
   **Min Divergence Gap** — the minimum number of bars required between two wave peaks or troughs before a divergence signal is confirmed. Minimum value is `2`.
 </ParamField>
 
+<ParamField path="showLines" type="bool" default="true">
+  **Show Divergence Lines** — when enabled, draws connecting lines on both the oscillator pane and the main price chart between the two pivot points that form each confirmed divergence.
+</ParamField>
+
 ### Dashboard
 
-When `showDash` is enabled (default `true`), the indicator renders a small table in one corner of the chart (configurable via `dashPos` and `dashSize`) showing three rows:
+When `showDash` is enabled (default `true`), the indicator renders a small table in one corner of the chart (configurable via `dashPos` and `dashSize`) showing a header row and three data rows:
 
 | Row | Description |
 |-----|-------------|
+| **Header** | Column labels: `"DeltaPulse"` and `"Value"` |
 | **Wave** | The current numeric value of `deltaWave`, colour-coded bullish or bearish |
 | **Trend** | `"Bullish"` when `deltaWave > 0`, `"Bearish"` when `deltaWave < 0` |
 | **Last Div** | The most recently detected divergence type: `"Bullish"`, `"Bearish"`, or `"None"` |

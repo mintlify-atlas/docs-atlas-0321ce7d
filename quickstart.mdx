@@ -75,7 +75,7 @@ This guide walks you through the complete end-to-end workflow — from cloning t
   <Step title="Download trade data from uzse.uz">
     The download script launches a headless Chromium browser via Playwright, navigates to the paginated trade results on `uzse.uz`, and saves each page as an HTML file in the local `tmp/` directory.
 
-    The arguments are: `<ISIN>` `<begin_date>` `<end_date>` where dates use the `DD.MM.YYYY` format.
+    The arguments are: `<ISIN>` `<begin_date>` `<end_date>` and an optional `[mktId]` market identifier (defaults to `STK`) where dates use the `DD.MM.YYYY` format.
 
     ```bash
     npx tsx scripts/download-trades.ts UZ7011340005 01.01.2024 31.01.2024
@@ -109,9 +109,12 @@ This guide walks you through the complete end-to-end workflow — from cloning t
     Expected output:
 
     ```
-    Parsed 14 file(s)
-    Inserted 186 new records, skipped 0 duplicates
-    Done.
+    Found 14 file(s)
+    MongoDB connected
+    trades_page_1.html: 14 rows
+    ...
+    Done. Inserted: 186, skipped (duplicates): 0
+    Tmp cleaned.
     ```
 
     The deduplication hash ensures that re-running this script against the same HTML files is safe — existing records are silently skipped, so you will never end up with duplicate trades in your database.
@@ -127,12 +130,10 @@ This guide walks you through the complete end-to-end workflow — from cloning t
     Expected output:
 
     ```
-    Building 1m candles for HMKB (UZ7011340005)...
-    Filling intraday gaps...
-    Filling non-trading day gaps...
-    Aggregating higher timeframes: 3m 5m 15m 30m 1h 2h 4h 6h 8h 1d
-    Written to candle-items collection.
-    Done.
+    MongoDB connected
+    Range: 2024-01-01 — 2024-01-31 (31 days)
+    [31/31] 2024-01-31  trades:12  real_min:9  candles:363  inserted:11253  skipped:0
+    Done. Inserted: 11253, skipped (duplicates): 0
     ```
 
     After this step, the `candle-items` collection holds candles for all eleven timeframes. The unique index `{ symbol, interval, timestamp }` guarantees idempotency — re-running the script will not create duplicates.

@@ -57,16 +57,16 @@ Missing days (47):
 ## Use Cases
 
 <CardGroup cols={2}>
-  <Card title="National Holidays" icon="calendar">
+  <Card title="National Holidays" icon="calendar" href="/pipeline/check-gaps">
     Identifies recurring Uzbek public holidays such as Navruz (March 21), Independence Day (September 1), and Eid closures.
   </Card>
-  <Card title="COVID Lockdowns" icon="virus">
+  <Card title="COVID Lockdowns" icon="virus" href="/pipeline/check-gaps">
     The March–April 2020 gap cluster corresponds to pandemic-related trading halts across Uzbekistan's financial markets.
   </Card>
-  <Card title="Trading Halts" icon="circle-pause">
+  <Card title="Trading Halts" icon="circle-pause" href="/pipeline/check-gaps">
     Isolated single-day gaps may indicate circuit-breaker events, system maintenance, or exchange infrastructure outages.
   </Card>
-  <Card title="Collection Gaps" icon="triangle-exclamation">
+  <Card title="Collection Gaps" icon="triangle-exclamation" href="/pipeline/bulk-fetch">
     If a gap appears on a day that should have been a trading day, it may mean the scraping run for that month was incomplete or failed silently.
   </Card>
 </CardGroup>

@@ -1,7 +1,7 @@
 ---
-title: "CandleModel: OHLCV Candle Schema Reference"
+title: "Candle Schema: UZSE OHLCV Candlestick MongoDB Reference"
 sidebarTitle: "Candle Schema"
-description: "Mongoose schema for the candle-items MongoDB collection. Documents fields, types, indexes, and the ICandleDto TypeScript interface for OHLCV candlestick records."
+description: "Mongoose schema for the candle-items collection: fields, types, indexes, and the ICandleDto TypeScript interface for OHLCV candlestick data."
 ---
 
 The `CandleModel` is the central output of the UZSE Backtest App pipeline. Every candle produced by `build-candles.ts` — across all 11 supported timeframes — lands in the `candle-items` MongoDB collection and conforms to the shape described on this page. The schema is intentionally minimal: eight required fields plus auto-managed timestamps, protected by a unique composite index that guarantees idempotent re-runs.

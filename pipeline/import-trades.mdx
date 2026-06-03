@@ -1,10 +1,10 @@
 ---
-title: "Import UZSE Trade Records into MongoDB"
+title: "Parse and Import UZSE Trade HTML Pages into MongoDB"
 sidebarTitle: "Import Trades"
 description: "Parse HTML trade pages from tmp/ and insert records into MongoDB's trade-results collection. Uses SHA1 hashing to skip duplicate trades on re-import."
 ---
 
-`import-trades.ts` is the second step in the data pipeline. It reads every `trades_page_*.html` file produced by the [download step](/pipeline/download-trades), extracts trade rows from the HTML tables using regex parsing, and bulk-inserts them into the `trade-results` MongoDB collection. Re-importing the same files is safe — each record is fingerprinted with a SHA1 hash and duplicates are silently skipped.
+`import-trades.ts` is the second step in the data pipeline. It reads every `trades_page_*.html` file produced by the [download step](/pipeline/download-trades), extracts trade rows from the HTML tables using regex parsing, and inserts them one by one into the `trade-results` MongoDB collection. Re-importing the same files is safe — each record is fingerprinted with a SHA1 hash and duplicates are silently skipped.
 
 ## Usage
 
@@ -37,6 +37,7 @@ Each `<tr>` row in the HTML table is parsed into the following fields:
 | `tradePrice`   | `number` | Execution price per unit                                     |
 | `quantity`     | `number` | Number of securities exchanged                               |
 | `volume`       | `number` | Total monetary volume of the trade                           |
+| `hash`         | `string` | SHA1 fingerprint used as the unique deduplication key        |
 
 ### Russian Date Parsing
 
@@ -63,10 +64,10 @@ Rows whose date cannot be parsed are silently dropped before insertion.
 Before inserting, a SHA1 fingerprint is computed for every row from the concatenation of:
 
 ```
-symbol | time (ISO) | tradePrice | quantity | volume | pageIndex | rowIndex | urlKey
+symbol|time (ISO)|tradePrice|quantity|volume|pageIndex|rowIndex|urlKey
 ```
 
-The `hash` field carries a unique index in MongoDB. Any insert that triggers error code `11000` (duplicate key) is counted as skipped — it is not treated as a failure.
+where `urlKey` is derived from the page's query string as `begin|end|search_key`. The `hash` field carries a unique index in MongoDB. Any insert that triggers error code `11000` (duplicate key) is counted as skipped — it is not treated as a failure.
 
 ## Output
 
