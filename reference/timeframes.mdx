@@ -1,0 +1,145 @@
+---
+title: "Supported OHLCV Candlestick Timeframes"
+sidebarTitle: "Timeframes"
+description: "Reference for the 11 OHLCV candlestick timeframes supported by UZSE Backtest App, from 1-minute to daily, with aggregation rules and gap-fill behavior."
+---
+
+The UZSE Backtest App builds OHLCV candlestick series in 11 timeframes simultaneously, ranging from 1-minute granularity up to a full trading day. All higher timeframes are derived from the same 1-minute base series, which is itself aggregated directly from raw trade records. Every timeframe is produced in a single pass over each day's trades and written to the `candle-items` collection in one batch, making the build process efficient even for multi-year histories.
+
+## Supported Timeframes
+
+| Interval | Minutes | Step (ms) | Description |
+|---|---|---|---|
+| `1m` | 1 | 60,000 | 1-minute — base timeframe, directly aggregated from trades |
+| `3m` | 3 | 180,000 | 3-minute |
+| `5m` | 5 | 300,000 | 5-minute |
+| `15m` | 15 | 900,000 | 15-minute |
+| `30m` | 30 | 1,800,000 | 30-minute |
+| `1h` | 60 | 3,600,000 | 1-hour |
+| `2h` | 120 | 7,200,000 | 2-hour |
+| `4h` | 240 | 14,400,000 | 4-hour |
+| `6h` | 360 | 21,600,000 | 6-hour |
+| `8h` | 480 | 28,800,000 | 8-hour |
+| `1d` | 1440 | 86,400,000 | Daily |
+
+The `CandleInterval` type exported from `backtest-kit` constrains valid interval values to this exact set. The same values are enforced at the database layer via the Mongoose `enum` constraint on the `interval` field in `CandleSchema`.
+
+## Aggregation Algorithm
+
+The candle builder follows a four-step process, derived directly from the `build-candles.ts` source:
+
+<Steps>
+  <Step title="Aggregate trades into 1-minute buckets">
+    All trades for a given day are loaded from the `trade-results` collection (queried by ISIN and UTC day boundaries). Each trade is placed into a 1-minute bucket by flooring its timestamp:
+
+    ```typescript
+    const ts = Math.floor(tradeTimeMs / 60_000) * 60_000;
+    ```
+
+    Within each bucket, OHLCV values are accumulated:
+    - `open` — `tradePrice` of the first trade in the bucket
+    - `high` — maximum `tradePrice` across all trades in the bucket
+    - `low` — minimum `tradePrice` across all trades in the bucket
+    - `close` — `tradePrice` of the last trade in the bucket
+    - `volume` — sum of `quantity` (share count) across all trades in the bucket
+  </Step>
+
+  <Step title="Fill intraday gaps">
+    A continuous minute-by-minute series is generated from `00:00:00` to `23:59:00` UTC for each calendar day. For any minute that has no real trade activity, a synthetic candle is inserted:
+
+    - `open = high = low = close` = `close` of the most recent real candle
+    - `volume = 0`
+
+    This ensures the 1-minute series is gapless within every day.
+  </Step>
+
+  <Step title="Fill non-trading days">
+    Weekends and exchange holidays are days that have no trades at all. The builder detects these implicitly — when the `trade-results` query for a day returns zero rows, all 1440 minutes of that day are gap-filled using the last known closing price from the most recent trading day:
+
+    - `open = high = low = close` = `close` of the last candle from the previous trading day
+    - `volume = 0`
+
+    This keeps the series fully continuous across the entire date range, from the first trade ever recorded to the last.
+  </Step>
+
+  <Step title="Aggregate higher timeframes from the filled 1m series">
+    After the full-day 1-minute series (including gap-filled candles) is built in memory, all 11 timeframes are accumulated in a single forward pass over the 1440-minute array. Each higher timeframe N is computed by flooring each 1m timestamp to the nearest N-minute boundary:
+
+    ```typescript
+    function floorToMin(tsMs: number, minutes: number): number {
+      const stepMs = minutes * 60_000;
+      return Math.floor(tsMs / stepMs) * stepMs;
+    }
+    ```
+
+    Within each N-minute period:
+    - `open` — taken from the first 1m candle falling in the period
+    - `high` — maximum `high` across all 1m candles in the period
+    - `low` — minimum `low` across all 1m candles in the period
+    - `close` — taken from the last 1m candle in the period
+    - `volume` — sum of all 1m candle `volume` values in the period
+
+    All timeframes are written to the `candle-items` collection in a single `insertMany` call at the end of each day.
+  </Step>
+</Steps>
+
+## Gap-Fill Reference
+
+| Scenario | OHLC Values | Volume |
+|---|---|---|
+| Minute with real trade(s) | Derived from trade prices | Sum of `quantity` |
+| Minute with no trades (intraday gap) | `= previous candle close` | `0` |
+| Non-trading day (weekend / holiday) | `= last trading day close` | `0` |
+
+<Tip>
+  **Why gap-filling matters for Pine Script:** Pine Script technical analysis indicators (moving averages, RSI, MACD, Bollinger Bands, etc.) require a **continuous time series** with no missing bars. If gaps exist in the data — even for a single missing day — indicator calculations will shift, lookback windows will reference wrong bars, and backtest results will be incorrect. By filling every minute of every calendar day, the UZSE Backtest App ensures that Pine Script indicators running inside `backtest-kit` behave identically to how they would on a live TradingView chart.
+</Tip>
+
+## Idempotency
+
+The `{ symbol: 1, interval: 1, timestamp: 1 }` unique index on `candle-items` guarantees that re-running `build-candles.ts` for an already-processed symbol and date range is safe. The script calls `insertMany` with `{ ordered: false }`, so existing candles generate write errors that are caught and counted as `skipped` rather than causing the process to abort.
+
+```typescript
+async function insertBatch(docs: object[]): Promise<{ inserted: number; skipped: number }> {
+  try {
+    const res = await CandleModel.insertMany(docs, { ordered: false });
+    return { inserted: res.length, skipped: 0 };
+  } catch (e: any) {
+    const inserted = e.result?.insertedCount ?? 0;
+    return { inserted, skipped: docs.length - inserted };
+  }
+}
+```
+
+## Using Timeframes with the Exchange Module
+
+When the `backtest-kit` editor calls `getCandles`, it passes one of the 11 interval strings along with the symbol and a `since` date. The exchange module translates this directly into a MongoDB query:
+
+```typescript
+const candles = await CandleModel.find(
+  { symbol, interval, timestamp: { $gte: since.getTime() } },
+  { timestamp: 1, open: 1, high: 1, low: 1, close: 1, volume: 1, _id: 0 }
+)
+  .sort({ timestamp: 1 })
+  .limit(limit)
+  .lean();
+```
+
+Because every timeframe is pre-computed and stored, there is no runtime aggregation cost — candle retrieval for any supported timeframe is a single indexed MongoDB read.
+
+## Related Pages
+
+<CardGroup cols={2}>
+  <Card title="Candle Schema" href="/reference/candle-schema" icon="chart-candlestick">
+    Full field reference for the `candle-items` collection including types and indexes.
+  </Card>
+  <Card title="Build Candles" href="/pipeline/build-candles" icon="hammer">
+    How to run `build-candles.ts` to populate all 11 timeframes for a symbol.
+  </Card>
+  <Card title="Exchange Module" href="/analysis/exchange-module" icon="plug">
+    How `getCandles()` queries the `candle-items` collection for Pine Script analysis.
+  </Card>
+  <Card title="Data Model" href="/reference/data-model" icon="diagram-project">
+    End-to-end overview of how trades become candles and reach the editor.
+  </Card>
+</CardGroup>

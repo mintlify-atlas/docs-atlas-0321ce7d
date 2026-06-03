@@ -1,0 +1,87 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "UZSE Backtest App",
+  "projectDescription": "A toolkit for scraping trade history from the Uzbekistan Stock Exchange (UZSE), building OHLCV candlesticks across 11 timeframes, and running Pine Script technical analysis indicators via the backtest-kit ecosystem.",
+  "theme": "aspen",
+  "primaryColor": "#1a6b3c",
+  "lightColor": "#2e9e5b",
+  "darkColor": "#0d4a28",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "prerequisites"
+            ]
+          },
+          {
+            "group": "Data Pipeline",
+            "pages": [
+              "pipeline/download-trades",
+              "pipeline/import-trades",
+              "pipeline/build-candles",
+              "pipeline/check-gaps",
+              "pipeline/bulk-fetch"
+            ]
+          },
+          {
+            "group": "Backtesting & Analysis",
+            "pages": [
+              "analysis/editor",
+              "analysis/pine-script",
+              "analysis/exchange-module"
+            ]
+          },
+          {
+            "group": "Infrastructure",
+            "pages": [
+              "infrastructure/mongodb",
+              "infrastructure/minio",
+              "infrastructure/redis",
+              "infrastructure/configuration"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/candle-schema",
+              "reference/trade-schema",
+              "reference/timeframes",
+              "reference/data-model"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Playwright-based scraper for UZSE trade history pages with automatic pagination and retry logic",
+    "HTML parser that extracts trade records (price, quantity, volume, timestamp) and imports them into MongoDB with SHA1-based deduplication",
+    "OHLCV candlestick builder supporting 11 timeframes (1m through 1d) with gap-filling for non-trading minutes and days",
+    "Gap detection script to identify exchange holidays and closed days in the trade history",
+    "Bulk fetch scripts (Bash and Batch) to download the full UZSE history from February 2018 onward",
+    "Custom exchange module (addExchangeSchema) that connects MongoDB candle data to the backtest-kit visual editor",
+    "Pine Script indicator support for running TradingView-style technical analysis on unsupported regional exchanges",
+    "Docker Compose configurations for MongoDB, MinIO, and Redis infrastructure"
+  ],
+  "publicApiSurface": [
+    "npx tsx scripts/download-trades.ts <symbol> <begin> <end> [mktId]",
+    "npx tsx scripts/import-trades.ts",
+    "npx tsx scripts/build-candles.ts [symbol] [isin]",
+    "npx tsx scripts/check-gaps.ts",
+    "npm start (launches backtest-kit visual editor)",
+    "scripts/linux/fetch.sh (bulk historical download, Linux/macOS)",
+    "scripts/win/fetch.bat (bulk historical download, Windows)",
+    "addExchangeSchema({ exchangeName, getCandles }) — registers a MongoDB-backed exchange in backtest-kit",
+    "CandleModel (candle-items collection) — Mongoose model for OHLCV candles",
+    "TradeModel (trade-results collection) — Mongoose model for raw UZSE trade records",
+    "mongoimport --db backtest --collection trade-results --file backtest.trade-results.json --jsonArray",
+    "mongoimport --db backtest --collection candle-items --file backtest.candle-items.json --jsonArray",
+    "MONGO_URI environment variable (default: mongodb://localhost:27017/backtest)"
+  ]
+}

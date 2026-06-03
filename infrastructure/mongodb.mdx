@@ -1,0 +1,107 @@
+---
+title: "MongoDB Setup for UZSE Backtest App Storage"
+sidebarTitle: "MongoDB"
+description: "Run MongoDB for UZSE Backtest App using Docker Compose. Stores trade records and OHLCV candlesticks. Configure the connection with the MONGO_URI environment variable."
+---
+
+MongoDB is the primary data store for the UZSE Backtest App. It holds both the raw trade records scraped from the Uzbekistan Stock Exchange and the computed OHLCV candlestick data derived from them. All pipeline stages — from importing trades to building candles and running gap checks — read from and write to this database. The connection is configured via a single `MONGO_URI` environment variable, making it straightforward to point the app at a local container or a remote Atlas cluster.
+
+## Docker Compose
+
+The project ships a ready-made `docker-compose.yaml` under `docker/mongo/` that runs **MongoDB Community Server 8.0.4** on the default port `27017`. Data is persisted in a named volume so it survives container restarts.
+
+```yaml
+version: '3.8'
+services:
+  mongodb:
+    image: mongodb/mongodb-community-server:8.0.4-ubi8
+    container_name: node-ollama-agent-swarm-mongo-server
+    ports:
+      - '27017:27017'
+    volumes:
+      - ./mongo_data:/data/db
+    restart: always
+volumes:
+  mongo_data:
+```
+
+## Starting MongoDB
+
+<Steps>
+  <Step title="Navigate to the Mongo Docker directory">
+    ```bash
+    cd docker/mongo
+    ```
+  </Step>
+  <Step title="Start the container in detached mode">
+    ```bash
+    docker compose up -d
+    ```
+  </Step>
+  <Step title="Verify the container is running">
+    ```bash
+    docker ps --filter name=node-ollama-agent-swarm-mongo-server
+    ```
+  </Step>
+</Steps>
+
+## Connection
+
+Set the `MONGO_URI` environment variable to point the application at your MongoDB instance. The default value targets the local Docker container:
+
+```bash
+MONGO_URI=mongodb://localhost:27017/backtest
+```
+
+| Setting | Value |
+|---|---|
+| Host | `localhost` |
+| Port | `27017` |
+| Database | `backtest` |
+
+The database name `backtest` is embedded in the URI. You can target a different database by changing the path segment. See [Configuration](/infrastructure/configuration) for details on setting environment variables.
+
+## Collections
+
+Mongoose creates both collections automatically on the first document insert — no manual setup is required. The two collections used by the app are:
+
+<CardGroup cols={2}>
+  <Card title="trade-results" icon="table" href="/reference/trade-schema">
+    Raw UZSE trade records scraped from the exchange. Each document represents a single executed trade, including price, quantity, volume, issuer, and a SHA-1 hash for idempotent imports.
+  </Card>
+  <Card title="candle-items" icon="chart-candlestick" href="/reference/candle-schema">
+    Computed OHLCV candlestick data built from the raw trades. Each document stores open, high, low, close, volume, symbol, interval, and timestamp fields.
+  </Card>
+</CardGroup>
+
+## Importing Pre-Built Data Dumps
+
+If you have existing JSON exports of the database (for example, from a colleague's environment or a public snapshot), you can load them directly with `mongoimport`:
+
+```bash
+mongoimport --db backtest --collection trade-results --file backtest.trade-results.json --jsonArray
+mongoimport --db backtest --collection candle-items  --file backtest.candle-items.json  --jsonArray
+```
+
+This is the fastest way to seed a fresh environment without re-running the full [download](/pipeline/download-trades) and [build-candles](/pipeline/build-candles) pipeline.
+
+<Note>
+  Eight years of UZSE trade history generates a substantial number of documents across both collections. Make sure the `mongo_data` volume is backed by a persistent, adequately-sized disk — especially in cloud or VM environments where ephemeral storage is the default. Running out of disk space mid-import will corrupt the volume and require a full re-import.
+</Note>
+
+## Related Pages
+
+<CardGroup cols={2}>
+  <Card title="Configuration" icon="gear" href="/infrastructure/configuration">
+    Set MONGO_URI and other environment variables.
+  </Card>
+  <Card title="Import Trades" icon="upload" href="/pipeline/import-trades">
+    Load scraped trade JSON files into MongoDB.
+  </Card>
+  <Card title="Build Candles" icon="chart-bar" href="/pipeline/build-candles">
+    Aggregate trade records into OHLCV candlesticks.
+  </Card>
+  <Card title="Trade Schema" icon="file-code" href="/reference/trade-schema">
+    Full field reference for the trade-results collection.
+  </Card>
+</CardGroup>

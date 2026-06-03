@@ -1,0 +1,90 @@
+---
+title: "Redis Setup for UZSE Backtest App Caching"
+sidebarTitle: "Redis"
+description: "Run Redis 7.4 for UZSE Backtest App using Docker Compose. Used by the backtest-kit agent-swarm-kit layer for caching and pub/sub messaging."
+---
+
+Redis is used by the `agent-swarm-kit` and caching layers within the backtest-kit ecosystem that powers the UZSE Backtest App. It supports pub/sub messaging and in-memory state management for the optional AI-assisted analysis features built on top of the core pipeline. The project ships with a pre-configured Docker Compose file that runs **Redis 7.4.1** on the standard port `6379` with password authentication enabled out of the box.
+
+## Docker Compose
+
+The `docker-compose.yaml` under `docker/redis/` runs Redis with a `--requirepass` flag so that unauthenticated connections are rejected from the start. Data is written to a named volume for persistence across container restarts.
+
+```yaml
+version: '3.8'
+services:
+  redis:
+    image: redis:7.4.1
+    container_name: redis-server
+    ports:
+      - "6379:6379"
+    environment:
+      - REDIS_PASSWORD=mysecurepassword
+    command: ["redis-server", "--requirepass", "mysecurepassword"]
+    volumes:
+      - ./redis_data:/data
+    restart: always
+
+volumes:
+  redis_data:
+```
+
+## Starting Redis
+
+<Steps>
+  <Step title="Navigate to the Redis Docker directory">
+    ```bash
+    cd docker/redis
+    ```
+  </Step>
+  <Step title="Start the container in detached mode">
+    ```bash
+    docker compose up -d
+    ```
+  </Step>
+  <Step title="Verify authentication">
+    ```bash
+    docker exec -it redis-server redis-cli -a mysecurepassword ping
+    ```
+    You should receive `PONG` in response.
+  </Step>
+</Steps>
+
+## Connection Details
+
+| Setting | Value |
+|---|---|
+| Host | `localhost` |
+| Port | `6379` |
+| Password | `mysecurepassword` (default) |
+
+The password is passed both via the `REDIS_PASSWORD` environment variable and the `--requirepass` flag in the server command. Any client connecting to this instance must supply the password via `AUTH` before issuing commands.
+
+<Warning>
+  The default password `mysecurepassword` is a placeholder for local development only. **Change it before deploying to any shared or internet-accessible environment.** Update both the `REDIS_PASSWORD` environment variable and the `--requirepass` argument in the `command` field of the Compose file to the same strong password, then restart the container.
+</Warning>
+
+## Usage in the Backtest-Kit Ecosystem
+
+Redis is consumed by the `agent-swarm-kit` layer, which provides orchestration, caching, and pub/sub capabilities for the optional AI/agent features within the backtest-kit ecosystem. These features include LLM-backed analysis agents and the real-time editor session state.
+
+<Note>
+  Redis is **not required** for the core UZSE data pipeline. All three primary pipeline stages — [download trades](/pipeline/download-trades), [import trades](/pipeline/import-trades), and [build candles](/pipeline/build-candles) — operate exclusively against MongoDB. You only need Redis running if you are using the AI agent features or real-time analysis components of the backtest-kit platform.
+</Note>
+
+## Related Pages
+
+<CardGroup cols={2}>
+  <Card title="MongoDB" icon="database" href="/infrastructure/mongodb">
+    Primary data store for trades and candles.
+  </Card>
+  <Card title="MinIO" icon="server" href="/infrastructure/minio">
+    Optional S3-compatible object storage.
+  </Card>
+  <Card title="Configuration" icon="gear" href="/infrastructure/configuration">
+    Environment variables and project setup.
+  </Card>
+  <Card title="Pine Script Analysis" icon="chart-line" href="/analysis/pine-script">
+    Technical analysis via Pine Script in the editor.
+  </Card>
+</CardGroup>

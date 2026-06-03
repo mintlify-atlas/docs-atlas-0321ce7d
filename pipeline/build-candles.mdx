@@ -1,0 +1,108 @@
+---
+title: "Build OHLCV Candlesticks from UZSE Trade Data"
+sidebarTitle: "Build Candles"
+description: "Aggregate raw trades from MongoDB into OHLCV candlestick data across 11 timeframes from 1m to 1d, with automatic gap-filling for non-trading periods."
+---
+
+`build-candles.ts` is the third step in the data pipeline. It reads the raw tick-level records from the `trade-results` collection, aggregates them into OHLCV candlestick documents, fills every intraday gap and non-trading day so the series is perfectly continuous, and writes the results into the `candle-items` collection across all eleven supported timeframes. The script is fully idempotent — re-running it never creates duplicate candles.
+
+## Usage
+
+```bash
+npx tsx scripts/build-candles.ts [symbol] [isin]
+```
+
+### Arguments
+
+<ParamField path="symbol" type="string">
+  Display ticker symbol stored in `candle-items.symbol`, e.g. `HMKB`. This is the name your charting or analysis layer will use to look up candles. Defaults to `HMKB`.
+</ParamField>
+
+<ParamField path="isin" type="string">
+  ISIN code used to query matching records from `trade-results.symbol`, e.g. `UZ7011340005`. Defaults to `UZ7011340005`.
+</ParamField>
+
+**Example:**
+
+```bash
+npx tsx scripts/build-candles.ts HMKB UZ7011340005
+```
+
+## Supported Timeframes
+
+The script produces candles for all eleven timeframes in a single pass:
+
+| Interval | Minutes |
+|----------|---------|
+| `1m`     | 1       |
+| `3m`     | 3       |
+| `5m`     | 5       |
+| `15m`    | 15      |
+| `30m`    | 30      |
+| `1h`     | 60      |
+| `2h`     | 120     |
+| `4h`     | 240     |
+| `6h`     | 360     |
+| `8h`     | 480     |
+| `1d`     | 1440    |
+
+## Algorithm
+
+<Steps>
+  <Step title="Aggregate trades into 1-minute buckets">
+    Each trade record is placed into a bucket identified by `floor(time, 1m)`. Within a bucket the OHLCV values are built as:
+    - **open** — price of the first trade in the minute
+    - **high** — maximum trade price in the minute
+    - **low** — minimum trade price in the minute
+    - **close** — price of the last trade in the minute
+    - **volume** — sum of `quantity` (number of securities) across all trades in the minute
+  </Step>
+  <Step title="Fill intraday gaps">
+    A continuous 1-minute series is generated for every calendar minute of the day (`00:00` to `23:59`). Minutes with no real trades are filled with synthetic candles where `OHLC = close of the previous candle` and `volume = 0`. The last known close is carried forward minute-by-minute.
+  </Step>
+  <Step title="Fill non-trading days">
+    Weekends and exchange holidays (days with zero trades) are detected by walking the full date range between the first and last trade. For each such day all 1440 minutes receive `OHLC = close of the last trading day` and `volume = 0`, maintaining a gap-free series required by Pine Script indicators.
+  </Step>
+  <Step title="Upsample to higher timeframes">
+    Using the fully gap-filled 1-minute series as the source, each higher timeframe is built by grouping 1m candles via `floor(timestamp, N minutes)`. Within each group:
+    - **open** — from the first 1m candle of the period
+    - **high / low** — max / min across all 1m candles in the period
+    - **close** — from the last 1m candle of the period
+    - **volume** — sum of volume across all 1m candles in the period
+
+    All eleven timeframes are accumulated in parallel in a single pass over the minute series, so each day is processed in one loop.
+  </Step>
+</Steps>
+
+## Idempotency
+
+The `candle-items` collection carries a unique compound index on `{ symbol, interval, timestamp }`. When `insertMany` is called with `ordered: false`, any document that collides with an existing index entry triggers a MongoDB error code `11000`, which the script catches and counts as a skip rather than a failure. Re-running the script after adding new trades will only insert the genuinely new candles.
+
+## Output
+
+A single progress line is updated in-place for each day processed:
+
+```
+Range: 2018-02-08 — 2026-04-20 (2993 days)
+[2993/2993] 2026-04-20  trades:14  real_min:9  candles:16104  inserted:4823910  skipped:0
+Done. Inserted: 4823910, skipped (duplicates): 0
+```
+
+| Column      | Meaning                                              |
+|-------------|------------------------------------------------------|
+| `trades`    | Raw trade records found for this calendar day        |
+| `real_min`  | Distinct 1m buckets that contained at least one trade |
+| `candles`   | Total candle documents generated across all timeframes for this day |
+| `inserted`  | Running total of newly inserted candles              |
+| `skipped`   | Running total of candles skipped due to duplicate index |
+
+<Tip>
+  If you already have a pre-built dataset, you can skip scraping and candle building entirely by importing the provided JSON dump with `mongoimport`:
+
+  ```bash
+  mongoimport --db backtest --collection candle-items \
+    --file backtest.candle-items.json --jsonArray
+  ```
+
+  See the [Bulk Fetch](/pipeline/bulk-fetch) page for the full import instructions including the `trade-results` dump.
+</Tip>

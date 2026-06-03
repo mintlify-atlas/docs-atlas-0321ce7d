@@ -1,0 +1,199 @@
+---
+title: "TradeModel: Raw UZSE Trade Record Schema Reference"
+sidebarTitle: "Trade Schema"
+description: "Mongoose schema for the trade-results MongoDB collection. Documents all fields from UZSE executed trade records including price, quantity, volume, and the SHA1 deduplication hash."
+---
+
+The `TradeModel` represents a single executed trade scraped from the Uzbekistan Stock Exchange (UZSE) website. Every row returned by the UZSE HTML trade history pages — with its Russian-language date format, ISIN identifier, and UZS-denominated values — is normalised and stored as a document in the `trade-results` collection. This collection is the raw source of truth that the `build-candles.ts` script reads when constructing OHLCV candlestick series.
+
+## Collection Details
+
+| Property | Value |
+|---|---|
+| **MongoDB collection** | `trade-results` |
+| **Mongoose model** | `TradeModel` |
+| **TypeScript interface** | `ITradeDto` |
+| **Database** | `backtest` (configured via `MONGO_URI`) |
+
+## Fields
+
+<ResponseField name="time" type="Date" required>
+  Trade execution timestamp. The UZSE website presents dates in Russian-language format — for example, `17 апреля 2026, 16:02` — which the download/import scripts parse into a JavaScript `Date` stored in UTC.
+
+  Indexed individually (`{ time: 1 }`) and as part of the compound `{ symbol, time }` index used by the candle builder.
+</ResponseField>
+
+<ResponseField name="symbol" type="String" required>
+  **ISIN code** of the security — e.g. `UZ7011340005`. This is the authoritative identifier used by UZSE in its trade records. Note that this differs from the display symbol (`HMKB`) stored in the `candle-items` collection; the `build-candles.ts` script accepts the ISIN as a separate argument and handles the mapping.
+
+  Indexed individually (`{ symbol: 1 }`) and as part of the compound `{ symbol, time }` index.
+</ResponseField>
+
+<ResponseField name="issuer" type="String" required>
+  Full name of the security issuer (company) as listed on UZSE. Examples: `<Hamkorbank> ATB`, `O'zbekiston temir yo'llari` JSC. The issuer name is scraped verbatim from the exchange and may contain angle brackets or Uzbek/Russian characters.
+</ResponseField>
+
+<ResponseField name="securityType" type="String" required>
+  Type of security as reported by UZSE. Common values include:
+
+  | Value | Meaning |
+  |---|---|
+  | `Простые акции` | Common (ordinary) stock |
+  | `Привилегированные акции` | Preferred stock |
+
+  Additional security types (e.g. bonds, ETFs) may appear depending on the queried `market`.
+</ResponseField>
+
+<ResponseField name="market" type="String" required>
+  Market sector (trading segment) of the trade. Common values:
+
+  | Value | Meaning |
+  |---|---|
+  | `STK` | Equities / stocks |
+  | `BON` | Bonds |
+
+  The market code is used to filter the correct segment when scraping UZSE pages.
+</ResponseField>
+
+<ResponseField name="platform" type="String" required>
+  Trading session or platform identifier assigned by UZSE — e.g. `G1`, `G2`. Different platforms may represent different auction mechanisms or session windows on the exchange.
+</ResponseField>
+
+<ResponseField name="tradePrice" type="Number" required>
+  Price per security in **UZS (Uzbekistani soums)** at which this trade was executed. This value is used directly as the OHLCV price signal when aggregating 1-minute candles.
+</ResponseField>
+
+<ResponseField name="quantity" type="Number" required>
+  Number of securities (shares, bonds, etc.) exchanged in this single trade. This is the raw share count, not the monetary value. It maps directly to the `volume` field in candle documents (candle `volume` = sum of trade `quantity` values within the period).
+</ResponseField>
+
+<ResponseField name="volume" type="Number" required>
+  Total monetary value of the trade in **UZS**, calculated as `tradePrice × quantity`. This represents the full consideration exchanged, not the number of securities. See the note below about the semantic distinction between trade `volume` and candle `volume`.
+</ResponseField>
+
+<ResponseField name="hash" type="String" required>
+  SHA1 deduplication fingerprint. Computed from the concatenation of key trade identifiers:
+
+  ```
+  symbol | time | tradePrice | quantity | volume | pageIndex | rowIndex | query_begin | query_end | query_search_key
+  ```
+
+  The `{ hash: 1 }` unique index means that re-importing the same UZSE export file will silently skip any row whose hash already exists in the database, making the import pipeline fully idempotent.
+
+  Carries a `unique: true` index constraint.
+</ResponseField>
+
+<ResponseField name="createDate" type="Date" auto>
+  Creation timestamp managed automatically by Mongoose via `timestamps: { createdAt: "createDate" }`. Set once at insert time; never modified.
+</ResponseField>
+
+<ResponseField name="updatedDate" type="Date" auto>
+  Last-updated timestamp managed automatically by Mongoose via `timestamps: { updatedAt: "updatedDate" }`. Refreshed on any subsequent document save.
+</ResponseField>
+
+## Indexes
+
+| Index | Type | Purpose |
+|---|---|---|
+| `{ hash: 1 }` | **Unique** | Prevents duplicate trade imports across re-runs |
+| `{ symbol: 1, time: 1 }` | Compound | Efficient range queries by ISIN and date range (primary access pattern for `build-candles.ts`) |
+| `{ time: 1 }` | Standard | Date-range scans across all symbols |
+| `{ symbol: 1 }` | Standard | Lookups by ISIN across all dates |
+
+## TypeScript Interface
+
+```typescript
+interface ITradeDto {
+  /** Trade execution timestamp — e.g. parsed from "17 апреля 2026, 16:02" */
+  time: Date;
+  /** ISIN code of the security — e.g. "UZ7011340005" */
+  symbol: string;
+  /** Issuer/company name — e.g. "<Hamkorbank> ATB" */
+  issuer: string;
+  /** Type of security — e.g. "Простые акции", "Привилегированные акции" */
+  securityType: string;
+  /** Market sector — e.g. "STK" (stocks), "BON" (bonds) */
+  market: string;
+  /** Trading session/platform — e.g. "G1", "G2" */
+  platform: string;
+  /** Price per security in UZS */
+  tradePrice: number;
+  /** Number of securities in the trade */
+  quantity: number;
+  /** Total trade value in UZS (tradePrice × quantity) */
+  volume: number;
+  /** SHA1 deduplication key */
+  hash: string;
+}
+```
+
+Two additional interfaces extend `ITradeDto`:
+
+- **`TradeDocument`** — extends both `ITradeDto` and Mongoose `Document`; used for typed Mongoose operations.
+- **`ITradeRow`** — adds `id: string`, `createDate: Date`, and `updatedDate: Date`; used when reading fully-hydrated documents.
+
+## Mongoose Schema Definition
+
+```typescript
+const TradeSchema: Schema<TradeDocument> = new Schema(
+  {
+    time:         { type: Date,   required: true,  index: true },
+    symbol:       { type: String, required: true,  index: true },
+    issuer:       { type: String, required: true },
+    securityType: { type: String, required: true },
+    market:       { type: String, required: true },
+    platform:     { type: String, required: true },
+    tradePrice:   { type: Number, required: true },
+    quantity:     { type: Number, required: true },
+    volume:       { type: Number, required: true },
+    hash:         { type: String, required: true,  unique: true },
+  },
+  { timestamps: { createdAt: "createDate", updatedAt: "updatedDate" } }
+);
+
+TradeSchema.index({ symbol: 1, time: 1 });
+
+const TradeModel = mongoose.model<TradeDocument>("trade-results", TradeSchema);
+```
+
+<Note>
+  **Trade `volume` vs candle `volume`:** In UZSE trade records, the `volume` field is the **total monetary value** of the trade in UZS soums (`tradePrice × quantity`). In the `candle-items` collection, however, the `volume` field represents the **sum of `quantity`** (share count) across all trades in the candle period. These are different quantities with different units — always check which collection you are querying.
+</Note>
+
+## Deduplication Hash Details
+
+The SHA1 hash is computed over a pipe-delimited string that includes not only the trade data itself but also the scraping context (`pageIndex`, `rowIndex`, `query_begin`, `query_end`, `query_search_key`). This means:
+
+<Expandable title="Hash components">
+  | Component | Source |
+  |---|---|
+  | `symbol` | ISIN from the trade row |
+  | `time` | Parsed trade timestamp (ISO string) |
+  | `tradePrice` | Price per security |
+  | `quantity` | Share count |
+  | `volume` | Monetary value |
+  | `pageIndex` | Pagination page number during scrape |
+  | `rowIndex` | Row position within the page |
+  | `query_begin` | Start date of the scrape query |
+  | `query_end` | End date of the scrape query |
+  | `query_search_key` | ISIN search key used for the query |
+</Expandable>
+
+Including scraping-context fields in the hash ensures that identical-looking trades that appear on different pages due to pagination shifts are still correctly deduplicated by their content rather than their page position.
+
+## Related Pages
+
+<CardGroup cols={2}>
+  <Card title="Candle Schema" href="/reference/candle-schema" icon="chart-candlestick">
+    The `candle-items` collection schema that stores aggregated OHLCV candles derived from these trades.
+  </Card>
+  <Card title="Data Model" href="/reference/data-model" icon="diagram-project">
+    How trade records flow into candles and are queried by the backtest editor.
+  </Card>
+  <Card title="Import Trades" href="/pipeline/import-trades" icon="file-import">
+    How to import downloaded UZSE HTML trade files into the `trade-results` collection.
+  </Card>
+  <Card title="Build Candles" href="/pipeline/build-candles" icon="hammer">
+    How `build-candles.ts` reads from `trade-results` and writes to `candle-items`.
+  </Card>
+</CardGroup>

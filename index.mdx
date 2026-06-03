@@ -1,20 +1,55 @@
 ---
-title: "Introduction"
-description: "Welcome to your project"
+title: "UZSE Backtest App: Pine Script on Emerging Market Exchanges"
+sidebarTitle: "Home"
+description: "Collect trade data from UZSE, build OHLCV candlesticks across 11 timeframes, and run Pine Script technical analysis on exchanges not covered by TradingView."
 ---
 
-Write a short description of your product here. What it does, who it's for, and what they can accomplish with it.
+UZSE Backtest App is an open-source toolkit that brings TradingView-style technical analysis to the Uzbekistan Stock Exchange (UZSE) — and by extension, any regional exchange that publishes trade data but isn't supported by TradingView. It scrapes raw trade records, builds OHLCV candlesticks, and connects them to the `backtest-kit` visual editor where you can run Pine Script indicators.
 
-<Tip>
-  Ready to make this your own? Start by editing this page. Update your `docs.json` file to customize your site. Then fill out the [Quickstart](/quickstart) page.
-</Tip>
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get from zero to a working candlestick chart in under 30 minutes
+  </Card>
+  <Card title="Prerequisites" icon="list-check" href="/prerequisites">
+    Node.js, MongoDB, and Playwright setup before you begin
+  </Card>
+  <Card title="Download Trades" icon="download" href="/pipeline/download-trades">
+    Scrape paginated trade history from uzse.uz with Playwright
+  </Card>
+  <Card title="Build Candles" icon="chart-candlestick" href="/pipeline/build-candles">
+    Aggregate raw trades into OHLCV candles across 11 timeframes
+  </Card>
+  <Card title="Visual Editor" icon="chart-line" href="/analysis/editor">
+    Launch the backtest-kit editor and run Pine Script indicators
+  </Card>
+  <Card title="Data Reference" icon="database" href="/reference/data-model">
+    MongoDB schemas, collections, and index definitions
+  </Card>
+</CardGroup>
 
-<Card title="Quickstart" icon="rocket" href="/quickstart">
-  This card links to the quickstart page in your project.
-</Card>
-<Card title="Components" icon="puzzle-piece" href="https://mintlify.com/docs/components">
-  Add cards, callouts, steps, tabs, and more to design and structure your pages.
-</Card>
-<Card title="Settings" icon="gear" href="https://mintlify.com/docs/organize/settings">
-  Set your site name, branding, and navigation in the `docs.json` file.
-</Card>
+## How it works
+
+The toolkit runs as a four-stage pipeline:
+
+<Steps>
+  <Step title="Download trade history">
+    `download-trades.ts` uses a headless Chromium browser to scrape paginated trade results from `uzse.uz`, saving each page as an HTML file in a local `tmp/` directory.
+  </Step>
+  <Step title="Import into MongoDB">
+    `import-trades.ts` parses the HTML tables, extracts trade records (timestamp, symbol, price, quantity, volume), and inserts them into the `trade-results` collection with SHA1-based deduplication.
+  </Step>
+  <Step title="Build OHLCV candlesticks">
+    `build-candles.ts` reads raw trades from MongoDB, aggregates them into 1-minute buckets, fills intraday and inter-day gaps with the last known close price, then upsamples to 10 higher timeframes — all the way from `3m` to `1d`.
+  </Step>
+  <Step title="Analyze with Pine Script">
+    `npm start` launches the `backtest-kit` visual editor. A custom exchange module feeds MongoDB candle data into the editor so you can run any Pine Script indicator on UZSE symbols.
+  </Step>
+</Steps>
+
+## Why this project exists
+
+TradingView does not list data for many regional exchanges — including UZSE (Uzbekistan), MSE (Mongolia), DSE (Dhaka), and others. Without price charts, applying standard technical analysis tools is impossible. This toolkit solves that by building a self-hosted pipeline from raw exchange data to a fully featured charting environment.
+
+<Note>
+  The bulk fetch scripts (`fetch.sh` / `fetch.bat`) cover UZSE history from **February 2018** through **April 2026** for the symbol `UZ7011340005` (Hamkorbank / HMKB). You can adapt them for any ISIN listed on UZSE.
+</Note>

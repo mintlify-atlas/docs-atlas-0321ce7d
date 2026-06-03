@@ -1,72 +1,74 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mintlify Starter Kit",
+  "name": "UZSE Backtest App",
+  "theme": "aspen",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
-  },
-  "favicon": "/favicon.svg",
-  "navigation": {
-    "pages": [
-      {
-        "group": "Getting Started",
-        "pages": [
-          "index",
-          "quickstart"
-        ]
-      }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
+    "primary": "#1a6b3c",
+    "light": "#2e9e5b",
+    "dark": "#0d4a28"
   },
   "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
     "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://app.mintlify.com"
+      "type": "github",
+      "href": "https://github.com/theonetrade/uzse-backtest-app"
     }
-  },
-  "contextual": {
-    "options": [
-      "copy",
-      "view",
-      "chatgpt",
-      "claude",
-      "perplexity",
-      "mcp",
-      "cursor",
-      "vscode"
-    ]
   },
   "footer": {
     "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
+      "github": "https://github.com/theonetrade/uzse-backtest-app"
     }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "prerequisites"
+            ]
+          },
+          {
+            "group": "Data Pipeline",
+            "pages": [
+              "pipeline/download-trades",
+              "pipeline/import-trades",
+              "pipeline/build-candles",
+              "pipeline/check-gaps",
+              "pipeline/bulk-fetch"
+            ]
+          },
+          {
+            "group": "Backtesting & Analysis",
+            "pages": [
+              "analysis/editor",
+              "analysis/pine-script",
+              "analysis/exchange-module"
+            ]
+          },
+          {
+            "group": "Infrastructure",
+            "pages": [
+              "infrastructure/mongodb",
+              "infrastructure/minio",
+              "infrastructure/redis",
+              "infrastructure/configuration"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/candle-schema",
+              "reference/trade-schema",
+              "reference/timeframes",
+              "reference/data-model"
+            ]
+          }
+        ]
+      }
+    ]
   }
 }

@@ -1,47 +1,186 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Get Started with UZSE Backtest App in 4 Steps"
+sidebarTitle: "Quickstart"
+description: "Install UZSE Backtest App, spin up MongoDB, download trade data from uzse.uz, build OHLCV candles, and launch the visual editor in under 30 minutes."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
-
-## Prerequisites
-
-Before you begin, you must have:
-
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
-
-## Get started
+This guide walks you through the complete end-to-end workflow — from cloning the repository to opening an interactive Pine Script chart — using the Uzbekistan Stock Exchange symbol **HMKB** (Hamkorbank) as a concrete example. Each step is a discrete script you can re-run independently, making it easy to add new symbols or date ranges later without repeating the full setup.
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+
+  <Step title="Clone the repository and install dependencies">
+    Start by cloning the project and installing all Node.js packages. The project uses `npx tsx` to run TypeScript scripts directly without a separate compile step, so no build phase is required after `npm install`.
 
     ```bash
-    npm install your-package
+    git clone https://github.com/theonetrade/uzse-backtest-app.git
+    cd uzse-backtest-app
+    npm install
     ```
-  </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+
+    After installation, your `node_modules` will contain all required packages including the backtest-kit suite, Playwright, and Mongoose. You can verify the key packages are present:
 
     ```bash
-    your-cli init
+    ls node_modules | grep backtest-kit
+    # @backtest-kit/cli
+    # @backtest-kit/graph
+    # @backtest-kit/pinets
+    # @backtest-kit/ui
+    # backtest-kit
     ```
+
+    <Tip>
+      Playwright downloads browser binaries separately from `npm install`. After the packages are installed, run the following command to install the Chromium browser used by the scraper:
+
+      ```bash
+      npx playwright install chromium
+      ```
+    </Tip>
   </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+
+  <Step title="Start MongoDB">
+    UZSE Backtest App stores all trade records and candles in MongoDB. You must have a running MongoDB instance before executing any of the pipeline scripts.
+
+    The app connects to `mongodb://localhost:27017/backtest` by default. You can override this by setting the `MONGO_URI` environment variable before running any script:
 
     ```bash
-    your-cli start
+    export MONGO_URI="mongodb://localhost:27017/backtest"
+    ```
+
+    <CodeGroup>
+
+    ```bash Docker (recommended)
+    docker run -d \
+      --name uzse-mongo \
+      -p 27017:27017 \
+      mongo:7
+    ```
+
+    ```bash Local MongoDB
+    # macOS (Homebrew)
+    brew services start mongodb-community
+
+    # Ubuntu / Debian
+    sudo systemctl start mongod
+    ```
+
+    </CodeGroup>
+
+    For a full Docker Compose setup that also includes Redis and MinIO, see the [MongoDB infrastructure guide](infrastructure/mongodb).
+
+    <Warning>
+      MongoDB **must be running** before you proceed to any of the following steps. The `import-trades.ts` and `build-candles.ts` scripts will fail immediately with a connection error if the database is not reachable.
+    </Warning>
+  </Step>
+
+  <Step title="Download trade data from uzse.uz">
+    The download script launches a headless Chromium browser via Playwright, navigates to the paginated trade results on `uzse.uz`, and saves each page as an HTML file in the local `tmp/` directory.
+
+    The arguments are: `<ISIN>` `<begin_date>` `<end_date>` where dates use the `DD.MM.YYYY` format.
+
+    ```bash
+    npx tsx scripts/download-trades.ts UZ7011340005 01.01.2024 31.01.2024
+    ```
+
+    You should see output similar to:
+
+    ```
+    Total pages: 14
+    Downloaded page 2/14
+    Downloaded page 3/14
+    ...
+    Downloaded page 14/14
+    Done. HTML saved to tmp/
+    ```
+
+    The ISIN `UZ7011340005` corresponds to **HMKB** (Hamkorbank). Each HTML file covers one page of trade results for the specified date range. Files are written to `tmp/trades_page_1.html`, `tmp/trades_page_2.html`, and so on.
+
+    <Tip>
+      To download the **full trade history** from 2018 to the present, use the bulk fetch script generator described in the [Bulk Fetch guide](pipeline/bulk-fetch). It generates a shell script that loops through every month and calls `download-trades.ts` and `import-trades.ts` sequentially — ideal for an overnight run.
+    </Tip>
+  </Step>
+
+  <Step title="Import trades into MongoDB">
+    Once the HTML files are saved in `tmp/`, the import script parses each file, extracts trade rows (timestamp, symbol, price, quantity, volume), computes a SHA-1 deduplication hash per row, and upserts the records into the `trade-results` MongoDB collection.
+
+    ```bash
+    npx tsx scripts/import-trades.ts
+    ```
+
+    Expected output:
+
+    ```
+    Parsed 14 file(s)
+    Inserted 186 new records, skipped 0 duplicates
+    Done.
+    ```
+
+    The deduplication hash ensures that re-running this script against the same HTML files is safe — existing records are silently skipped, so you will never end up with duplicate trades in your database.
+  </Step>
+
+  <Step title="Build OHLCV candles for HMKB">
+    With raw trades in MongoDB, run the candle builder. Provide the ticker symbol and its ISIN as arguments. The script aggregates trades into 1-minute buckets, fills intraday and holiday gaps, and then rolls the 1m series up to all supported higher timeframes.
+
+    ```bash
+    npx tsx scripts/build-candles.ts HMKB UZ7011340005
+    ```
+
+    Expected output:
+
+    ```
+    Building 1m candles for HMKB (UZ7011340005)...
+    Filling intraday gaps...
+    Filling non-trading day gaps...
+    Aggregating higher timeframes: 3m 5m 15m 30m 1h 2h 4h 6h 8h 1d
+    Written to candle-items collection.
+    Done.
+    ```
+
+    After this step, the `candle-items` collection holds candles for all eleven timeframes. The unique index `{ symbol, interval, timestamp }` guarantees idempotency — re-running the script will not create duplicates.
+
+    To verify the data landed correctly, you can query MongoDB directly:
+
+    ```bash
+    mongosh backtest --eval \
+      "db['candle-items'].countDocuments({ symbol: 'HMKB', interval: '1d' })"
     ```
   </Step>
+
+  <Step title="Launch the visual editor">
+    Start the backtest-kit editor with the standard npm script. This launches the `@backtest-kit/cli` server, which serves the visual editor UI and connects to your local MongoDB instance through the custom `mongo-exchange` adapter defined in `modules/editor.module.ts`.
+
+    ```bash
+    npm start
+    ```
+
+    ```
+    > backtest-kit-project@1.0.0 start
+    > node ./node_modules/@backtest-kit/cli/build/index.mjs --editor
+
+    Editor running at http://localhost:8080
+    ```
+
+    Open `http://localhost:8080` in your browser. In the editor, set the exchange to **mongo-exchange**, the symbol to **HMKB**, choose a timeframe (e.g. `1d`), and the chart will render the candles you built in the previous step. From here you can apply any Pine Script indicator from the `@backtest-kit/pinets` library.
+
+    For a full walkthrough of the editor interface, see the [Visual Editor guide](analysis/editor). To learn how to write and attach custom Pine Script strategies, see the [Pine Script guide](analysis/pine-script).
+  </Step>
+
 </Steps>
 
-<Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
+## What's Next
 
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
-</Tip>
+Now that your first symbol is live in the editor, explore the rest of the documentation to go deeper:
+
+<CardGroup cols={2}>
+  <Card title="Check Gaps" icon="calendar-xmark" href="pipeline/check-gaps">
+    Use `check-gaps.ts` to identify which days the exchange was closed or had no trades, so you can audit your data completeness.
+  </Card>
+  <Card title="Bulk Fetch" icon="clock-rotate-left" href="pipeline/bulk-fetch">
+    Generate a shell script that downloads and imports every month of trade history in a single overnight batch run.
+  </Card>
+  <Card title="Pine Script" icon="code" href="analysis/pine-script">
+    Apply built-in and custom Pine Script indicators and strategies to your UZSE candle data in the editor.
+  </Card>
+  <Card title="Timeframes Reference" icon="table" href="reference/timeframes">
+    Review all eleven supported timeframes and how the candle aggregation algorithm handles each one.
+  </Card>
+</CardGroup>

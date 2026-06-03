@@ -1,0 +1,106 @@
+---
+title: "MinIO Object Storage Setup for UZSE Backtest App"
+sidebarTitle: "MinIO"
+description: "Run a local MinIO S3-compatible object store for UZSE Backtest App using Docker Compose. Serves as optional storage for trade data exports and backups."
+---
+
+MinIO provides an S3-compatible object storage layer for the UZSE Backtest App. It is an optional component — the core data pipeline (download → import → build candles) runs entirely against MongoDB — but MinIO becomes useful when you need durable off-database storage for trade data exports, JSON snapshots, or pipeline backups. Because it speaks the S3 API, any tool or library that works with AWS S3 will work against a local MinIO instance with no code changes.
+
+## Docker Compose
+
+The project ships a `docker-compose.yaml` under `docker/minio/` that runs the **Bitnami MinIO 2022** image. Two ports are exposed: one for the S3-compatible API and one for the browser-based web console. A named volume keeps bucket data persistent across restarts.
+
+```yaml
+services:
+  minio:
+    image: docker.io/bitnami/minio:2022
+    ports:
+      - '9002:9000'
+      - '9003:9001'
+    networks:
+      - minionetwork
+    volumes:
+      - 'minio_data:/data'
+    environment:
+      - MINIO_ROOT_USER=services
+      - MINIO_ROOT_PASSWORD=services
+      - MINIO_DEFAULT_BUCKETS=airport
+    restart: always
+
+networks:
+  minionetwork:
+    driver: bridge
+
+volumes:
+  minio_data:
+    driver: local
+```
+
+## Starting MinIO
+
+<Steps>
+  <Step title="Navigate to the MinIO Docker directory">
+    ```bash
+    cd docker/minio
+    ```
+  </Step>
+  <Step title="Start the container in detached mode">
+    ```bash
+    docker compose up -d
+    ```
+  </Step>
+  <Step title="Open the web console">
+    Navigate to [http://localhost:9003](http://localhost:9003) and log in with the default credentials below.
+  </Step>
+</Steps>
+
+## Ports and Endpoints
+
+| Port | Service | Description |
+|---|---|---|
+| `9002` | MinIO API | S3-compatible endpoint for SDK and CLI access |
+| `9003` | Web Console | Browser-based object browser and admin UI |
+
+Point any S3 client at `http://localhost:9002` as the endpoint URL to interact with buckets programmatically.
+
+## Default Credentials
+
+The container starts with the following credentials pre-configured via environment variables:
+
+| Setting | Value |
+|---|---|
+| Root user | `services` |
+| Root password | `services` |
+| Default bucket | `airport` |
+
+The `airport` bucket is created automatically on first startup. You can create additional buckets from the web console or via the MinIO CLI (`mc`).
+
+<Warning>
+  The default credentials (`services` / `services`) are intentionally simple for local development. **Never deploy this configuration to a production or internet-facing environment.** Before any production use, replace `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` with strong, unique values and consider enabling TLS on the MinIO endpoint.
+</Warning>
+
+## Web Console
+
+The MinIO web console is available at **[http://localhost:9003](http://localhost:9003)** once the container is running. From the console you can:
+
+- Browse and manage buckets and objects
+- Upload or download files manually
+- Create service accounts with scoped access keys
+- Monitor storage usage and server health
+
+## Related Pages
+
+<CardGroup cols={2}>
+  <Card title="MongoDB" icon="database" href="/infrastructure/mongodb">
+    Primary store for trade records and OHLCV candles.
+  </Card>
+  <Card title="Configuration" icon="gear" href="/infrastructure/configuration">
+    Environment variables and project setup.
+  </Card>
+  <Card title="Download Trades" icon="download" href="/pipeline/download-trades">
+    Scrape raw UZSE trade data from the exchange.
+  </Card>
+  <Card title="Import Trades" icon="upload" href="/pipeline/import-trades">
+    Load scraped trade JSON files into the database.
+  </Card>
+</CardGroup>
